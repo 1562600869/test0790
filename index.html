@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>音频频谱分析仪</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'JetBrains Mono', monospace;
+            background: #0a0a0f;
+            color: #e0e0e0;
+        }
+
+        body {
+            position: relative;
+            background: 
+                repeating-linear-gradient(
+                    0deg,
+                    transparent,
+                    transparent 2px,
+                    rgba(0, 245, 255, 0.02) 2px,
+                    rgba(0, 245, 255, 0.02) 4px
+                ),
+                radial-gradient(ellipse at center, #1a1a2e 0%, #0a0a0f 100%);
+        }
+
+        #spectrumCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .title {
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: #00f5ff;
+            text-shadow: 0 0 20px rgba(0, 245, 255, 0.5);
+        }
+
+        .subtitle {
+            font-size: 11px;
+            color: #888;
+            margin-top: 4px;
+            letter-spacing: 1px;
+        }
+
+        .fundamental-freq {
+            text-align: right;
+            pointer-events: none;
+        }
+
+        .freq-label {
+            font-size: 11px;
+            color: #888;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+        }
+
+        .freq-value {
+            font-size: 36px;
+            font-weight: 700;
+            color: #00f5ff;
+            text-shadow: 0 0 30px rgba(0, 245, 255, 0.8);
+            letter-spacing: 2px;
+        }
+
+        .freq-unit {
+            font-size: 16px;
+            color: #0088ff;
+            margin-left: 4px;
+        }
+
+        .controls {
+            position: absolute;
+            top: 90px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            z-index: 10;
+            flex-wrap: wrap;
+            justify-content: center;
+            padding: 0 20px;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 1px;
+            border: 1px solid rgba(0, 245, 255, 0.3);
+            border-radius: 6px;
+            background: rgba(42, 26, 74, 0.6);
+            color: #e0e0e0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            backdrop-filter: blur(10px);
+            text-transform: uppercase;
+        }
+
+        .btn:hover {
+            background: rgba(42, 26, 74, 0.9);
+            border-color: rgba(0, 245, 255, 0.6);
+            box-shadow: 0 0 20px rgba(0, 245, 255, 0.3);
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn.active {
+            background: rgba(0, 245, 255, 0.2);
+            border-color: #00f5ff;
+            box-shadow: 0 0 25px rgba(0, 245, 255, 0.4);
+            color: #00f5ff;
+        }
+
+        .btn.danger {
+            border-color: rgba(255, 51, 102, 0.5);
+            color: #ff3366;
+        }
+
+        .btn.danger:hover {
+            border-color: #ff3366;
+            box-shadow: 0 0 20px rgba(255, 51, 102, 0.4);
+            background: rgba(255, 51, 102, 0.15);
+        }
+
+        .btn.danger.active {
+            background: rgba(255, 51, 102, 0.25);
+            border-color: #ff3366;
+            box-shadow: 0 0 25px rgba(255, 51, 102, 0.5);
+        }
+
+        .info-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: linear-gradient(to top, rgba(10, 10, 15, 0.95), transparent);
+            font-size: 11px;
+            color: #888;
+            letter-spacing: 1px;
+            z-index: 10;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .info-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .info-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #444;
+        }
+
+        .info-dot.active {
+            background: #00ff88;
+            box-shadow: 0 0 10px #00ff88;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .info-dot.paused {
+            background: #ffaa00;
+            box-shadow: 0 0 10px #ffaa00;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .hover-tooltip {
+            position: absolute;
+            padding: 8px 14px;
+            background: rgba(20, 20, 35, 0.95);
+            border: 1px solid rgba(0, 245, 255, 0.4);
+            border-radius: 6px;
+            font-size: 12px;
+            color: #e0e0e0;
+            pointer-events: none;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .hover-tooltip.visible {
+            opacity: 1;
+        }
+
+        .tooltip-frequency {
+            color: #00f5ff;
+            font-weight: 700;
+        }
+
+        .tooltip-amplitude {
+            color: #0088ff;
+            font-weight: 700;
+        }
+
+        .permission-modal {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 40px 60px;
+            background: rgba(20, 20, 35, 0.95);
+            border: 1px solid rgba(0, 245, 255, 0.4);
+            border-radius: 12px;
+            text-align: center;
+            z-index: 50;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 10px 50px rgba(0, 0, 0, 0.8);
+        }
+
+        .permission-modal h2 {
+            color: #00f5ff;
+            font-size: 20px;
+            margin-bottom: 15px;
+            letter-spacing: 2px;
+        }
+
+        .permission-modal p {
+            color: #aaa;
+            font-size: 13px;
+            line-height: 1.8;
+            margin-bottom: 25px;
+        }
+
+        .permission-modal.hidden {
+            display: none;
+        }
+
+        .error-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 30px 50px;
+            background: rgba(35, 15, 25, 0.95);
+            border: 1px solid rgba(255, 51, 102, 0.5);
+            border-radius: 10px;
+            color: #ff3366;
+            text-align: center;
+            z-index: 50;
+            backdrop-filter: blur(10px);
+        }
+
+        .error-message.hidden {
+            display: none;
+        }
+
+        .error-message h3 {
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        .error-message p {
+            color: #aaa;
+            font-size: 12px;
+        }
+
+        @media (max-width: 600px) {
+            .header {
+                padding: 15px 20px;
+            }
+
+            .title {
+                font-size: 14px;
+            }
+
+            .freq-value {
+                font-size: 24px;
+            }
+
+            .controls {
+                top: auto;
+                bottom: 60px;
+                gap: 8px;
+            }
+
+            .btn {
+                padding: 8px 14px;
+                font-size: 10px;
+            }
+
+            .info-bar {
+                padding: 10px 20px;
+                font-size: 10px;
+            }
+
+            .permission-modal {
+                padding: 30px 40px;
+            }
+
+            .permission-modal h2 {
+                font-size: 16px;
+            }
+
+            .permission-modal p {
+                font-size: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="spectrumCanvas"></canvas>
+
+    <div class="header">
+        <div>
+            <div class="title">音频频谱分析仪</div>
+            <div class="subtitle">AUDIO SPECTRUM ANALYZER</div>
+        </div>
+        <div class="fundamental-freq">
+            <div class="freq-label">基频 FUNDAMENTAL</div>
+            <div>
+                <span class="freq-value" id="freqValue">--</span>
+                <span class="freq-unit">Hz</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button class="btn active" id="startBtn">开始采集</button>
+        <button class="btn" id="pauseBtn" disabled>暂停</button>
+        <button class="btn" id="scaleBtn">线性轴</button>
+        <button class="btn" id="peakBtn">峰值保持</button>
+    </div>
+
+    <div class="hover-tooltip" id="hoverTooltip">
+        <span class="tooltip-frequency" id="tipFreq">0</span> Hz | 
+        振幅: <span class="tooltip-amplitude" id="tipAmp">0</span>
+    </div>
+
+    <div class="info-bar">
+        <div class="info-item">
+            <span class="info-dot" id="statusDot"></span>
+            <span id="statusText">就绪</span>
+        </div>
+        <div class="info-item">
+            <span>采样率:</span>
+            <span id="sampleRate">-- Hz</span>
+        </div>
+        <div class="info-item">
+            <span>FFT:</span>
+            <span id="fftSize">2048</span>
+        </div>
+        <div class="info-item">
+            <span>频率范围:</span>
+            <span id="freqRange">20 Hz - 24000 Hz</span>
+        </div>
+    </div>
+
+    <div class="permission-modal hidden" id="permissionModal">
+        <h2>🎤 麦克风权限</h2>
+        <p>本工具需要访问您的麦克风以采集音频<br>进行实时频谱分析</p>
+        <button class="btn active" id="grantBtn">允许访问麦克风</button>
+    </div>
+
+    <div class="error-message hidden" id="errorMessage">
+        <h3>❌ 权限被拒绝</h3>
+        <p>请在浏览器设置中允许麦克风访问</p>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
